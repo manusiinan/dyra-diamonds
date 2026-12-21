@@ -23,6 +23,12 @@
       }
     },
     "web": {
+      "bundler": "metro",
+      "name": "Dyra Diamonds",
+      "shortName": "Dyra",
+      "display": "standalone",
+      "backgroundColor": "#ffffff",
+      "themeColor": "#38207C",
       "favicon": "./assets/favicon.png"
     },
     "extra": {
