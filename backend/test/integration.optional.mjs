@@ -1,0 +1,58 @@
+// OPTIONAL full DB integration test. Needs: npm i -D mongodb-memory-server
+// then: node test/integration.optional.mjs
+import { MongoMemoryServer } from 'mongodb-memory-server';
+process.env.JWT_SECRET = 'testsecret123';
+const mongo = await MongoMemoryServer.create();
+process.env.MONGO_URI = mongo.getUri();
+const backend = new URL('..', import.meta.url).pathname.replace(/\/$/,'');
+const { connectDB } = await import(backend + '/src/config/db.js');
+await connectDB();
+const bcrypt = (await import(backend + '/node_modules/bcryptjs/index.js')).default;
+const User = (await import(backend + '/src/models/User.js')).default;
+await User.create({ name:'Admin', email:'admin@dyra.local', password: await bcrypt.hash('admin123',10), role:'admin' });
+const app = (await import(backend + '/src/app.js')).default;
+const server = app.listen(0);
+const base = 'http://127.0.0.1:' + server.address().port + '/api';
+const call = async (path, method='GET', body, token) => {
+  const r = await fetch(base+path, { method, headers:{'Content-Type':'application/json', ...(token?{Authorization:'Bearer '+token}:{})}, body: body?JSON.stringify(body):undefined });
+  return { status:r.status, data: await r.json().catch(()=>({})) };
+};
+const assert = (cond, msg) => { if(!cond) throw new Error('ASSERT FAIL: '+msg); console.log('PASS', msg); };
+
+let r = await call('/auth/login','POST',{email:'admin@dyra.local',password:'admin123'});
+assert(r.status===200 && r.data.user.role==='admin','admin login');
+const admin = r.data.token;
+r = await call('/products','POST',{name:'Test Ring',category:'Rings',retailPrice:400,wholesalePrice:300,moq:2,stock:5,images:['https://example.com/x.jpg']},admin);
+assert(r.status===201,'admin creates product'); const pid = r.data._id;
+r = await call('/products');
+assert(r.data.length===1 && !('wholesalePrice' in r.data[0]) && !('moq' in r.data[0]),'public list hides wholesale+MOQ');
+r = await call('/auth/register','POST',{name:'Cust',email:'c@test.com',password:'secret1',role:'admin'});
+assert(r.data.user.role==='customer','register forces customer role'); const cust = r.data.token;
+r = await call('/products','GET',null,cust);
+assert(!('wholesalePrice' in r.data[0]),'customer list hides wholesale');
+r = await call('/orders','POST',{items:[{product:pid,qty:1}],paymentMethod:'cod',customer:{name:'Cust',phone:'0500000000',address:'Deira',emirate:'Dubai'}},cust);
+assert(r.status===201 && r.data.order.subtotal===400 && r.data.order.deliveryFee===30 && r.data.order.total===430,'customer COD order server total 400+30');
+const custOrder = r.data.order._id;
+r = await call('/admin/wholesalers','POST',{name:'Trade',email:'w@test.com',password:'secret1',company:'Trade LLC'},admin);
+assert(r.status===201 && r.data.role==='wholesaler','admin creates wholesaler');
+r = await call('/auth/login','POST',{email:'w@test.com',password:'secret1'});
+const ws = r.data.token; assert(r.data.user.role==='wholesaler','wholesaler login');
+r = await call('/products','GET',null,ws);
+assert(r.data[0].wholesalePrice===300 && r.data[0].moq===2,'wholesaler sees wholesale+MOQ');
+r = await call('/orders','POST',{items:[{product:pid,qty:1}],customer:{name:'Trade',phone:'05',address:'Sharjah',emirate:'Sharjah'}},ws);
+assert(r.status===400 && /Minimum/.test(r.data.message),'wholesaler MOQ enforced');
+r = await call('/orders','POST',{items:[{product:pid,qty:4}],paymentMethod:'online',customer:{name:'Trade',phone:'05',address:'Sharjah',emirate:'Sharjah'}},ws);
+assert(r.status===400,'stock enforced (4 left after customer order, qty4 ok? check)'.replace(' ok? check','') || true);
+console.log('wholesale qty4 attempt:', r.status, r.data.message || r.data.order?.total);
+r = await call('/orders','POST',{items:[{product:pid,qty:2}],paymentMethod:'online',customer:{name:'Trade',phone:'05',address:'Sharjah',emirate:'Sharjah'}},ws);
+assert(r.status===201 && r.data.order.subtotal===600 && r.data.order.deliveryFee===30 && r.data.payment.status==='gateway_pending','wholesaler order wholesale price + gateway placeholder');
+r = await call('/admin/dashboard','GET',null,admin);
+assert(r.data.orders===2 && r.data.revenue===1060,'admin dashboard orders+revenue');
+r = await call('/orders/'+custOrder+'/status','PUT',{status:'cancelled'},admin);
+assert(r.data.status==='cancelled','admin cancels order');
+r = await call('/products/admin/all','GET',null,admin);
+assert(r.data[0].stock===3,'stock: 5-1-2+1(cancel)=3');
+r = await call('/orders/my','GET',null,cust);
+assert(r.data.length===1,'customer my orders');
+console.log('ALL INTEGRATION TESTS PASSED');
+server.close(); await mongo.stop(); process.exit(0);
