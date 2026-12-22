@@ -115,7 +115,8 @@ export default function App() {
   if (!token || !user) return (
     <div className="loginWrap">
       <form className="loginCard" onSubmit={login}>
-        <div className="brand">DYRA</div><div className="sub">DIAMONDS · ADMIN PANEL</div>
+        <img src="/dyra-logo-purple.png" alt="Dyra Diamonds" className="logoImg" />
+        <div className="sub">ADMIN PANEL</div>
         <h1>Admin Login</h1>
         {msg && <p className="msg">{msg}</p>}
         <label>Email<input value={loginForm.email} onChange={e=>setLoginForm({...loginForm,email:e.target.value})} required /></label>
@@ -132,7 +133,8 @@ export default function App() {
   return (
     <div className="layout">
       <aside>
-        <div className="brand">DYRA</div><div className="sub">DIAMONDS ADMIN</div>
+        <img src="/dyra-logo-white.png" alt="Dyra Diamonds" className="sideLogo" />
+        <div className="sub">ADMIN PANEL</div>
         {['dashboard','products','categories','wholesalers','orders','customers','settings'].map(t =>
           <button key={t} className={tab===t?'nav active':'nav'} onClick={()=>setTab(t)}>{t[0].toUpperCase()+t.slice(1)}</button>)}
         <button className="nav" onClick={logout}>Logout ({user.name})</button>

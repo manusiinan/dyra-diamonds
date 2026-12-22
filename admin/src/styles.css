@@ -1,38 +1,199 @@
 * { box-sizing: border-box; }
-body { margin:0; font-family: Georgia, 'Times New Roman', serif; background:#faf7f1; color:#1c1814; }
-button { font-family: inherit; cursor:pointer; background:#fff; color:#1c1814; border:1px solid #d8c9ae; padding:9px 16px; border-radius:2px; letter-spacing:1px; }
-button:hover { background:#efe6d8; }
-button.gold { background:#14110d; color:#fff; font-weight:600; border:1px solid #14110d; padding:12px 24px; letter-spacing:2px; text-transform:uppercase; font-size:12px; }
-input, select, textarea { width:100%; padding:11px; margin-top:5px; background:#fff; color:#1c1814; border:1px solid #e4d9c6; border-radius:2px; font-family:inherit; }
-label { display:block; font-size:14px; }
-h1 { font-weight:400; letter-spacing:1px; color:#14110d; }
-h2 { font-weight:400; }
-table { width:100%; border-collapse:collapse; margin-top:14px; font-size:14px; background:#fff; }
-th, td { text-align:left; padding:10px; border-bottom:1px solid #e4d9c6; vertical-align:top; }
-th { color:#a98548; font-weight:400; letter-spacing:2px; text-transform:uppercase; font-size:11px; }
-.brand { font-size:34px; letter-spacing:10px; color:#14110d; }
-aside .brand { color:#e9dcc3; }
-.sub { font-size:10px; letter-spacing:4px; color:#a98548; margin-bottom:26px; }
-.loginWrap { min-height:100vh; display:flex; align-items:center; justify-content:center; padding:20px; background:linear-gradient(rgba(250,247,241,.92),rgba(250,247,241,.92)),url('https://dyrajewellery.myshopify.com/cdn/shop/files/high-jewellery.jpg?v=1776944076&width=1500') center/cover; }
-.loginCard { width:400px; max-width:100%; background:#fff; border:1px solid #e4d9c6; padding:40px; display:flex; flex-direction:column; gap:14px; text-align:center; box-shadow:0 18px 50px rgba(60,45,20,.12); }
-.loginCard label { text-align:left; }
-.layout { display:flex; min-height:100vh; }
-aside { width:240px; padding:30px 20px; background:#14110d; color:#e9dcc3; display:flex; flex-direction:column; gap:6px; }
-.nav { text-align:left; background:transparent; color:#e9dcc3; border:none; padding:12px; letter-spacing:2px; text-transform:uppercase; font-size:12px; }
-.nav:hover { background:#241d15; }
-.nav.active { background:#efe6d8; color:#14110d; }
-main { flex:1; padding:32px 40px; overflow-x:auto; }
-.cards { display:flex; gap:14px; flex-wrap:wrap; }
-.card { background:#fff; border:1px solid #e4d9c6; padding:22px; min-width:170px; display:flex; flex-direction:column; gap:6px; }
-.card b { font-size:27px; color:#14110d; font-weight:400; }
-.card span { color:#8a7a63; letter-spacing:1px; font-size:12px; text-transform:uppercase; }
-.form { display:grid; grid-template-columns:repeat(auto-fit,minmax(210px,1fr)); gap:14px; background:#fff; border:1px solid #e4d9c6; padding:22px; align-items:end; }
-.form .wide { grid-column:1 / -1; }
-.check { display:flex; align-items:center; gap:8px; }
-.check input { width:auto; margin:0; }
-.msg { background:#efe6d8; border:1px solid #d8c9ae; padding:12px 15px; }
-.hint { color:#8a7a63; font-size:13px; line-height:1.6; }
-.thumb { width:54px; height:54px; object-fit:cover; }
-.search { max-width:360px; }
-.panel { background:#fff; border:1px solid #e4d9c6; padding:24px; line-height:1.7; }
-@media (max-width: 760px) { .layout{flex-direction:column} aside{width:auto} main{padding:18px} }
+:root {
+  --brand: #38207C;
+  --brand-deep: #2B1663;
+  --lavender: #7C6DA8;
+  --lavender-soft: #F2EEF9;
+  --bg: #F6F5F2;
+  --surface: #FFFFFF;
+  --ink: #111014;
+  --muted: #6E6A75;
+  --line: #EBE8E2;
+  --font-serif: 'Newsreader', Georgia, serif;
+  --font-sans: 'Red Hat Text', -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-sans);
+  background: var(--bg);
+  color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+button {
+  font-family: var(--font-sans);
+  cursor: pointer;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: all 0.15s ease;
+}
+button:hover { background: var(--lavender-soft); border-color: #DCD4EC; }
+button.gold {
+  background: var(--brand);
+  color: #fff;
+  font-weight: 600;
+  border: 1px solid var(--brand);
+  padding: 12px 24px;
+  letter-spacing: 0.4px;
+  font-size: 13px;
+}
+button.gold:hover { background: var(--brand-deep); border-color: var(--brand-deep); }
+
+input, select, textarea {
+  width: 100%;
+  padding: 11px 14px;
+  margin-top: 6px;
+  background: #fff;
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-family: var(--font-sans);
+  font-size: 14px;
+  outline: none;
+}
+input:focus, select:focus, textarea:focus {
+  border-color: var(--brand);
+  box-shadow: 0 0 0 3px rgba(56, 32, 124, 0.08);
+}
+
+label { display: block; font-size: 13px; font-weight: 600; color: var(--ink); }
+h1 { font-family: var(--font-serif); font-weight: 500; font-size: 32px; letter-spacing: -0.3px; color: var(--ink); margin: 0 0 18px; }
+h2 { font-family: var(--font-serif); font-weight: 500; font-size: 22px; color: var(--ink); margin: 28px 0 10px; }
+
+table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  margin-top: 14px;
+  font-size: 13.5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  overflow: hidden;
+}
+th, td { text-align: left; padding: 13px 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+tr:last-child td { border-bottom: none; }
+th {
+  color: var(--lavender);
+  font-weight: 700;
+  letter-spacing: 1.2px;
+  text-transform: uppercase;
+  font-size: 10.5px;
+  background: #FAF9FC;
+}
+
+.logoImg { display: block; max-width: 165px; height: auto; margin: 0 auto 6px; }
+.sideLogo { display: block; max-width: 150px; height: auto; margin-bottom: 6px; }
+.brand { font-family: var(--font-serif); font-size: 30px; letter-spacing: 8px; color: var(--ink); }
+aside .brand { color: #fff; }
+.sub { font-size: 10px; letter-spacing: 2.5px; color: var(--lavender); margin-bottom: 24px; font-weight: 600; }
+aside .sub { color: rgba(255, 255, 255, 0.68); }
+
+.loginWrap {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: linear-gradient(rgba(22, 13, 46, 0.72), rgba(22, 13, 46, 0.78)),
+    url('https://dyrajewellery.myshopify.com/cdn/shop/files/high-jewellery.jpg?v=1776944076&width=1500') center/cover;
+}
+.loginCard {
+  width: 420px;
+  max-width: 100%;
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(255, 255, 255, 0.6);
+  border-radius: 24px;
+  padding: 40px 36px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  text-align: center;
+  box-shadow: 0 24px 60px rgba(17, 10, 40, 0.35);
+}
+.loginCard h1 { font-size: 26px; margin: 0; }
+.loginCard label { text-align: left; }
+
+.layout { display: flex; min-height: 100vh; }
+aside {
+  width: 248px;
+  padding: 28px 18px;
+  background: var(--brand);
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.nav {
+  text-align: left;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.85);
+  border: none;
+  border-radius: 12px;
+  padding: 11px 14px;
+  font-size: 13.5px;
+  font-weight: 500;
+  letter-spacing: 0.2px;
+}
+.nav:hover { background: rgba(255, 255, 255, 0.12); color: #fff; }
+.nav.active { background: #fff; color: var(--brand); font-weight: 700; }
+
+main { flex: 1; padding: 34px 40px; overflow-x: auto; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); gap: 14px; }
+.card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 4px 14px rgba(56, 32, 124, 0.04);
+}
+.card b { font-family: var(--font-serif); font-size: 30px; color: var(--brand); font-weight: 500; }
+.card span { color: var(--muted); letter-spacing: 0.6px; font-size: 11.5px; text-transform: uppercase; font-weight: 600; }
+
+.form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 22px;
+  align-items: end;
+}
+.form .wide { grid-column: 1 / -1; }
+.check { display: flex; align-items: center; gap: 8px; }
+.check input { width: auto; margin: 0; accent-color: var(--brand); }
+.msg {
+  background: var(--lavender-soft);
+  border: 1px solid #DCD4EC;
+  color: var(--brand);
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.hint { color: var(--muted); font-size: 12.5px; line-height: 1.6; }
+.thumb { width: 54px; height: 54px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); }
+.search { max-width: 360px; border-radius: 999px; }
+.panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 24px;
+  line-height: 1.75;
+}
+@media (max-width: 760px) {
+  .layout { flex-direction: column; }
+  aside { width: auto; }
+  main { padding: 18px; }
+}
