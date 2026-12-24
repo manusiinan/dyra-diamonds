@@ -6,6 +6,7 @@
     "dev": "nodemon src/server.js",
     "start": "node src/server.js",
     "seed": "node src/seed.js",
+    "seed:demo": "node src/seedDemo.js",
     "import:shopify": "node src/importShopify.js",
     "test": "node --test test/pricing.test.js"
   },

@@ -9,7 +9,7 @@ import payments from './routes/payments.js';
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '15mb' }));
 app.get('/api/health', (req, res) => res.json({ ok: true, app: 'Dyra Diamonds API', version: '3.0.0' }));
 app.use('/api/auth', auth);
 app.use('/api/products', products);

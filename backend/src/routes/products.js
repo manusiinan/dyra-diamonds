@@ -42,6 +42,32 @@ r.get('/:id', optionalAuth, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Wholesaler or admin: add/update stock directly
+r.patch('/:id/stock', auth, async (req, res, next) => {
+  try {
+    if (!['admin', 'wholesaler'].includes(req.user.role))
+      return res.status(403).json({ message: 'Wholesaler or admin access required' });
+    const add = req.body?.add !== undefined ? Math.floor(Number(req.body.add)) : null;
+    const stock = req.body?.stock !== undefined ? Math.floor(Number(req.body.stock)) : null;
+    let p;
+    if (add !== null) {
+      if (!Number.isFinite(add) || add === 0) return badRequest(res, 'Enter a valid stock quantity to add');
+      p = await Product.findOneAndUpdate(
+        { _id: req.params.id, active: true, ...(add < 0 ? { stock: { $gte: Math.abs(add) } } : {}) },
+        { $inc: { stock: add } },
+        { new: true }
+      );
+    } else if (stock !== null) {
+      if (!Number.isFinite(stock) || stock < 0) return badRequest(res, 'Stock cannot be negative');
+      p = await Product.findOneAndUpdate({ _id: req.params.id, active: true }, { $set: { stock } }, { new: true });
+    } else {
+      return badRequest(res, 'Provide add or stock value');
+    }
+    if (!p) return res.status(404).json({ message: 'Product not found or insufficient stock' });
+    res.json(shapeProduct(p, req.user.role));
+  } catch (e) { next(e); }
+});
+
 r.post('/', auth, adminOnly, async (req, res, next) => {
   try {
     const err = validateProductInput(req.body || {});

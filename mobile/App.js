@@ -128,6 +128,10 @@ export default function App() {
   });
   const [slideIdx, setSlideIdx] = useState(0);
   const [toast, setToast] = useState('');
+  const [wsTab, setWsTab] = useState('rates'); // rates | orders
+  const [wsSearch, setWsSearch] = useState('');
+  const [stockDraft, setStockDraft] = useState({});
+  const [stockBusyId, setStockBusyId] = useState('');
   const [tabBarShown, setTabBarShown] = useState(true);
   const toastTimer = useRef(null);
   const lastScrollY = useRef(0);
@@ -225,6 +229,9 @@ export default function App() {
             setToken(savedToken);
             setUser(me);
             await loadProducts(savedToken);
+            if (me.role === 'wholesaler') {
+              call('/orders/my', 'GET', null, savedToken).then(setOrders).catch(() => {});
+            }
           } else {
             await loadProducts('');
           }
@@ -316,9 +323,13 @@ export default function App() {
       setToken(d.token);
       setUser(d.user);
       await loadProducts(d.token);
+      if (d.user.role === 'wholesaler') {
+        call('/orders/my', 'GET', null, d.token).then(setOrders).catch(() => {});
+        setWsTab('rates');
+      }
       setScreen(null);
       setTab('account');
-      notify('Welcome', d.user.role === 'wholesaler' ? 'Wholesale prices active' : d.user.name);
+      notify('Welcome', d.user.role === 'wholesaler' ? 'Wholesale portal ready' : d.user.name);
     } catch (e) {
       notify('Sign in failed', e.message);
     } finally {
@@ -368,6 +379,22 @@ export default function App() {
       notify('Checkout', e.message);
     } finally {
       setBusy(false);
+    }
+  };
+
+  const addStock = async (p) => {
+    const qty = Math.floor(Number(stockDraft[p._id] ?? ''));
+    if (!qty || qty <= 0) return notify('Add stock', 'Enter a positive quantity');
+    setStockBusyId(p._id);
+    try {
+      const updated = await call('/products/' + p._id + '/stock', 'PATCH', { add: qty });
+      setProducts((prev) => prev.map((x) => (x._id === p._id ? { ...x, stock: updated.stock } : x)));
+      setStockDraft((prev) => ({ ...prev, [p._id]: '' }));
+      notify('Stock updated', `${p.name} → ${updated.stock} pcs`);
+    } catch (e) {
+      notify('Stock update failed', e.message);
+    } finally {
+      setStockBusyId('');
     }
   };
 
@@ -510,6 +537,213 @@ export default function App() {
         <Image source={LOGO_PURPLE} style={s.brandLogoLg} resizeMode="contain" />
         <ActivityIndicator color={BRAND} size="small" />
         <Text style={s.muted}>Curating your collection...</Text>
+      </View>
+    );
+  }
+
+  // Dedicated Wholesaler Portal (completely separate from customer shopping view)
+  if (isWholesale && screen !== 'checkout') {
+    const wsVisible = products.filter((p) =>
+      p.name.toLowerCase().includes(wsSearch.toLowerCase()) ||
+      (p.category || '').toLowerCase().includes(wsSearch.toLowerCase())
+    );
+    const wsTotalValue = orders
+      .filter((o) => o.status !== 'cancelled')
+      .reduce((sum, o) => sum + Number(o.total || 0), 0);
+
+    return renderShell(
+      <View style={{ flex: 1, backgroundColor: '#F6F5F2' }}>
+        {/* Top Portal Header */}
+        <View style={s.wsHeader}>
+          <View style={{ flex: 1 }}>
+            <Image source={LOGO_PURPLE} style={s.wsLogo} resizeMode="contain" fadeDuration={0} />
+            <Text style={s.wsCompany} numberOfLines={1}>
+              {user.company || user.name} · WHOLESALE PORTAL
+            </Text>
+          </View>
+          <View style={s.headerActions}>
+            <TouchableOpacity
+              style={[s.headerIconBtn, cartCount > 0 && s.headerIconBtnActive]}
+              onPress={() => {
+                setCheckout((c) => ({
+                  ...c,
+                  name: c.name || user?.name || '',
+                  email: c.email || user?.email || '',
+                  phone: c.phone || user?.phone || '',
+                }));
+                setScreen('checkout');
+              }}
+            >
+              <CartIcon color={cartCount > 0 ? WHITE : BRAND} size={18} />
+              {cartCount > 0 && (
+                <View style={s.headerCartBadge}>
+                  <Text style={s.headerCartBadgeText}>{cartCount > 9 ? '9+' : cartCount}</Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity style={s.wsLogoutBtn} onPress={logout}>
+              <Text style={s.wsLogoutText}>Sign Out</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
+        {/* KPI Row */}
+        <View style={s.wsKpiRow}>
+          <View style={s.wsKpiCard}>
+            <Text style={s.wsKpiVal}>{products.length}</Text>
+            <Text style={s.wsKpiLabel}>LIVE SKUS</Text>
+          </View>
+          <View style={s.wsKpiCard}>
+            <Text style={s.wsKpiVal}>{orders.length}</Text>
+            <Text style={s.wsKpiLabel}>MY ORDERS</Text>
+          </View>
+          <View style={s.wsKpiCard}>
+            <Text style={s.wsKpiVal}>{money(wsTotalValue)}</Text>
+            <Text style={s.wsKpiLabel}>TOTAL VALUE</Text>
+          </View>
+        </View>
+
+        {/* Portal Tab Switcher */}
+        <View style={s.wsTabRow}>
+          <TouchableOpacity
+            style={[s.wsTabBtn, wsTab === 'rates' && s.wsTabBtnOn]}
+            onPress={() => setWsTab('rates')}
+          >
+            <Text style={[s.wsTabText, wsTab === 'rates' && s.wsTabTextOn]}>
+              Wholesale Rates & Stock
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[s.wsTabBtn, wsTab === 'orders' && s.wsTabBtnOn]}
+            onPress={() => {
+              setWsTab('orders');
+              call('/orders/my').then(setOrders).catch(() => {});
+            }}
+          >
+            <Text style={[s.wsTabText, wsTab === 'orders' && s.wsTabTextOn]}>
+              Orders ({orders.length})
+            </Text>
+          </TouchableOpacity>
+        </View>
+
+        {wsTab === 'rates' ? (
+          <View style={{ flex: 1 }}>
+            <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
+              <View style={[s.searchBox, { backgroundColor: WHITE }]}>
+                <Ionicons name="search-outline" size={18} color={BRAND} />
+                <TextInput
+                  style={s.searchInput}
+                  placeholder="Search SKU or category..."
+                  placeholderTextColor={MUTED}
+                  value={wsSearch}
+                  onChangeText={setWsSearch}
+                />
+                {!!wsSearch && (
+                  <TouchableOpacity onPress={() => setWsSearch('')}>
+                    <Ionicons name="close-circle" size={18} color={MUTED} />
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+
+            {/* Table Header */}
+            <View style={s.wsTableHead}>
+              <Text style={[s.wsColHead, { flex: 1.4 }]}>ITEM</Text>
+              <Text style={[s.wsColHead, { flex: 0.95 }]}>RATE / MOQ</Text>
+              <Text style={[s.wsColHead, { flex: 1, textAlign: 'right' }]}>ADD STOCK</Text>
+            </View>
+
+            <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 14, paddingBottom: 28, gap: 10 }}>
+              {wsVisible.map((p) => (
+                <View key={p._id} style={s.wsRowCard}>
+                  <View style={s.wsRowTop}>
+                    {/* Item col */}
+                    <View style={{ flex: 1.4, flexDirection: 'row', gap: 8, alignItems: 'center' }}>
+                      {!!p.images?.[0] && <Image source={{ uri: p.images[0] }} style={s.wsThumb} />}
+                      <View style={{ flex: 1 }}>
+                        <Text style={s.wsItemName} numberOfLines={2}>{p.name}</Text>
+                        <Text style={s.wsItemSub}>{p.category} · Stock: <Text style={{ color: p.stock <= 5 ? '#B54747' : '#1F7A4D', fontWeight: '700' }}>{p.stock}</Text></Text>
+                      </View>
+                    </View>
+
+                    {/* Rate / MOQ col */}
+                    <View style={{ flex: 0.95, paddingHorizontal: 4 }}>
+                      <Text style={s.wsRate}>{money(priceOf(p))}</Text>
+                      <Text style={s.wsRetail}>Retail {money(p.retailPrice)}</Text>
+                      <View style={s.wsMoqChip}>
+                        <Text style={s.wsMoqText}>MOQ {p.moq || 1}</Text>
+                      </View>
+                    </View>
+
+                    {/* Add Stock col */}
+                    <View style={{ flex: 1, alignItems: 'flex-end', gap: 6 }}>
+                      <View style={s.wsStockCtrl}>
+                        <TextInput
+                          style={s.wsStockInput}
+                          placeholder="+Qty"
+                          placeholderTextColor={MUTED}
+                          keyboardType="number-pad"
+                          value={stockDraft[p._id] || ''}
+                          onChangeText={(v) => setStockDraft((prev) => ({ ...prev, [p._id]: v.replace(/[^0-9]/g, '') }))}
+                        />
+                        <TouchableOpacity
+                          style={s.wsStockSaveBtn}
+                          disabled={stockBusyId === p._id}
+                          onPress={() => addStock(p)}
+                        >
+                          <Text style={s.wsStockSaveText}>
+                            {stockBusyId === p._id ? '...' : '+ Add'}
+                          </Text>
+                        </TouchableOpacity>
+                      </View>
+                      <TouchableOpacity style={s.wsOrderBtn} onPress={() => addToCart(p, p.moq || 1)}>
+                        <Text style={s.wsOrderBtnText}>Order MOQ</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+                </View>
+              ))}
+              {!wsVisible.length && (
+                <View style={s.emptyBox}>
+                  <Text style={s.emptyTitle}>No matching SKUs</Text>
+                  <Text style={s.muted}>Try another keyword.</Text>
+                </View>
+              )}
+            </ScrollView>
+          </View>
+        ) : (
+          <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ padding: 14, paddingBottom: 28 }}>
+            {!orders.length ? (
+              <View style={s.emptyBox}>
+                <Text style={s.emptyTitle}>No wholesale orders yet</Text>
+                <Text style={s.muted}>Tap "Order MOQ" on any item to place your first trade order.</Text>
+              </View>
+            ) : orders.map((o) => (
+              <View key={o._id} style={s.orderCard}>
+                <View style={s.orderHead}>
+                  <Text style={s.orderNo}>{o.orderNumber}</Text>
+                  <View style={s.statusPill}>
+                    <Text style={s.statusText}>{(o.status || 'pending').toUpperCase()}</Text>
+                  </View>
+                </View>
+                <Text style={s.muted}>
+                  {new Date(o.createdAt).toLocaleDateString()} · {o.paymentMethod.toUpperCase()} ({o.paymentStatus})
+                </Text>
+                <View style={{ marginVertical: 10 }}>
+                  {o.items.map((i, idx) => (
+                    <Text key={idx} style={{ color: INK, fontSize: 13, marginVertical: 2, fontFamily: FONT_SANS }}>
+                      {i.qty} × {i.name} — {money(i.price * i.qty)}
+                    </Text>
+                  ))}
+                </View>
+                <View style={[s.line, { borderBottomWidth: 0, paddingBottom: 0 }]}>
+                  <Text style={s.muted}>Delivery {o.deliveryFee === 0 ? 'FREE' : money(o.deliveryFee)}</Text>
+                  <Text style={s.totalVal}>{money(o.total)}</Text>
+                </View>
+              </View>
+            ))}
+          </ScrollView>
+        )}
       </View>
     );
   }
@@ -1667,4 +1901,67 @@ const s = StyleSheet.create({
   toastWrap: { position: 'absolute', left: 0, right: 0, bottom: 74, alignItems: 'center' },
   toastPill: { backgroundColor: BRAND, borderRadius: 999, paddingVertical: 9, paddingHorizontal: 18, maxWidth: '88%' },
   toastText: { color: WHITE, fontSize: 12.5, fontWeight: '600', fontFamily: FONT_SANS },
+
+  // Dedicated Wholesaler Portal styles
+  wsHeader: {
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
+    paddingHorizontal: 14, paddingTop: 14, paddingBottom: 12,
+    backgroundColor: WHITE, borderBottomWidth: 1, borderBottomColor: LINE, gap: 8,
+  },
+  wsLogo: { width: 118, height: 30 },
+  wsCompany: { fontSize: 9.5, letterSpacing: 1.1, color: LAVENDER, fontWeight: '700', marginTop: 2, fontFamily: FONT_SANS },
+  wsLogoutBtn: {
+    paddingHorizontal: 11, paddingVertical: 8, borderRadius: 999,
+    backgroundColor: SURFACE, borderWidth: 1, borderColor: LINE,
+  },
+  wsLogoutText: { fontSize: 11.5, fontWeight: '600', color: INK, fontFamily: FONT_SANS },
+  wsKpiRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingTop: 12 },
+  wsKpiCard: {
+    flex: 1, backgroundColor: WHITE, borderRadius: 14, borderWidth: 1, borderColor: LINE,
+    paddingVertical: 11, paddingHorizontal: 8, alignItems: 'center',
+  },
+  wsKpiVal: { fontSize: 14.5, fontWeight: '700', color: BRAND, fontFamily: FONT_SANS },
+  wsKpiLabel: { fontSize: 9, letterSpacing: 0.9, color: MUTED, fontWeight: '700', marginTop: 2, fontFamily: FONT_SANS },
+  wsTabRow: { flexDirection: 'row', gap: 8, paddingHorizontal: 14, paddingVertical: 12 },
+  wsTabBtn: {
+    flex: 1, paddingVertical: 10, borderRadius: 999, backgroundColor: WHITE,
+    borderWidth: 1, borderColor: LINE, alignItems: 'center',
+  },
+  wsTabBtnOn: { backgroundColor: BRAND, borderColor: BRAND },
+  wsTabText: { fontSize: 12, fontWeight: '600', color: INK, fontFamily: FONT_SANS },
+  wsTabTextOn: { color: WHITE },
+  wsTableHead: {
+    flexDirection: 'row', alignItems: 'center', paddingHorizontal: 22, paddingBottom: 6,
+  },
+  wsColHead: { fontSize: 9.5, letterSpacing: 1.1, color: MUTED, fontWeight: '700', fontFamily: FONT_SANS },
+  wsRowCard: {
+    backgroundColor: WHITE, borderRadius: 14, borderWidth: 1, borderColor: LINE, padding: 10,
+  },
+  wsRowTop: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  wsThumb: { width: 44, height: 44, borderRadius: 9, backgroundColor: SURFACE },
+  wsItemName: { fontSize: 12, fontWeight: '600', color: INK, lineHeight: 15, fontFamily: FONT_SERIF },
+  wsItemSub: { fontSize: 10.5, color: MUTED, marginTop: 2, fontFamily: FONT_SANS },
+  wsRate: { fontSize: 12, fontWeight: '700', color: BRAND, fontFamily: FONT_SANS },
+  wsRetail: { fontSize: 10, color: MUTED, textDecorationLine: 'line-through', fontFamily: FONT_SANS },
+  wsMoqChip: {
+    alignSelf: 'flex-start', backgroundColor: LAVENDER_SOFT, borderRadius: 999,
+    paddingHorizontal: 7, paddingVertical: 2, marginTop: 3,
+  },
+  wsMoqText: { fontSize: 9, fontWeight: '700', color: BRAND, fontFamily: FONT_SANS },
+  wsStockCtrl: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  wsStockInput: {
+    width: 48, height: 30, backgroundColor: SURFACE, borderRadius: 8,
+    borderWidth: 1, borderColor: LINE, textAlign: 'center', fontSize: 12, color: INK, paddingVertical: 0,
+    ...(Platform.OS === 'web' ? { outlineStyle: 'none' } : {}),
+  },
+  wsStockSaveBtn: {
+    height: 30, paddingHorizontal: 9, borderRadius: 8, backgroundColor: BRAND,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  wsStockSaveText: { color: WHITE, fontSize: 10.5, fontWeight: '700', fontFamily: FONT_SANS },
+  wsOrderBtn: {
+    paddingHorizontal: 10, paddingVertical: 4, borderRadius: 999,
+    backgroundColor: LAVENDER_SOFT, borderWidth: 1, borderColor: '#DDD5EC',
+  },
+  wsOrderBtnText: { color: BRAND, fontSize: 10, fontWeight: '700', fontFamily: FONT_SANS },
 });

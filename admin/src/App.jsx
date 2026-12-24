@@ -3,7 +3,29 @@ import React, { useEffect, useState } from 'react';
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const money = (n) => 'AED ' + Number(n || 0).toLocaleString('en-AE', { maximumFractionDigits: 2 });
 const STATUSES = ['pending','confirmed','processing','shipped','delivered','cancelled'];
-const emptyProduct = { name:'', category:'Rings', collection:'', description:'', images:'', retailPrice:'', wholesalePrice:'', moq:2, stock:10, featured:false, active:true };
+const emptyProduct = { name:'', category:'Rings', collection:'', description:'', images:[], retailPrice:'', wholesalePrice:'', moq:2, stock:10, featured:false, active:true };
+
+const compressImageFile = (file, maxDim = 1000, quality = 0.82) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = () => reject(new Error('Invalid image file'));
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        canvas.getContext('2d').drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', quality));
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
 
 export default function App() {
   const [token, setToken] = useState(localStorage.getItem('dyra_admin_token') || '');
@@ -23,6 +45,9 @@ export default function App() {
   const [wsForm, setWsForm] = useState({ name:'', email:'', password:'', company:'', phone:'' });
   const [search, setSearch] = useState('');
   const [orderFilter, setOrderFilter] = useState('');
+  const [reportRange, setReportRange] = useState('day'); // day | week | month
+  const [reportMetric, setReportMetric] = useState('revenue'); // revenue | orders
+  const [dashOrderFilter, setDashOrderFilter] = useState('');
 
   const call = async (path, method = 'GET', body) => {
     const r = await fetch(API + path, {
@@ -72,14 +97,39 @@ export default function App() {
       const body = { ...productForm,
         retailPrice:Number(productForm.retailPrice), wholesalePrice:Number(productForm.wholesalePrice),
         moq:Number(productForm.moq), stock:Number(productForm.stock),
-        images:String(productForm.images).split('\n').map(s=>s.trim()).filter(Boolean) };
+        images: Array.isArray(productForm.images) ? productForm.images.filter(Boolean) : [] };
       if (editingId) await call('/products/' + editingId, 'PUT', body);
       else await call('/products', 'POST', body);
       setMsg(editingId ? 'Product updated in app' : 'Product published to app');
       setProductForm(emptyProduct); setEditingId(null); loadAll();
     } catch (err) { setMsg(err.message); }
   };
-  const editProduct = (p) => { setEditingId(p._id); setProductForm({ ...p, images:(p.images||[]).join('\n') }); window.scrollTo(0,0); };
+  const editProduct = (p) => { setEditingId(p._id); setProductForm({ ...p, images: Array.isArray(p.images) ? p.images : [] }); window.scrollTo(0,0); };
+  const handleProductImages = async (files) => {
+    const list = Array.from(files || []).filter(f => f.type.startsWith('image/'));
+    if (!list.length) return;
+    try {
+      const encoded = await Promise.all(list.map(f => compressImageFile(f)));
+      setProductForm(prev => ({ ...prev, images: [...(Array.isArray(prev.images) ? prev.images : []), ...encoded] }));
+    } catch (err) { setMsg(err.message); }
+  };
+  const removeProductImage = (idx) => {
+    setProductForm(prev => ({ ...prev, images: prev.images.filter((_, i) => i !== idx) }));
+  };
+  const makeMainImage = (idx) => {
+    setProductForm(prev => {
+      const arr = [...prev.images];
+      const [picked] = arr.splice(idx, 1);
+      return { ...prev, images: [picked, ...arr] };
+    });
+  };
+  const handleCategoryImage = async (file) => {
+    if (!file || !file.type.startsWith('image/')) return;
+    try {
+      const dataUrl = await compressImageFile(file, 600, 0.82);
+      setCatForm(prev => ({ ...prev, image: dataUrl }));
+    } catch (err) { setMsg(err.message); }
+  };
   const deleteProduct = async (p) => {
     if (!confirm('Hide "' + p.name + '" from the app?')) return;
     await call('/products/' + p._id, 'DELETE'); setMsg('Product hidden'); loadAll();
@@ -118,7 +168,6 @@ export default function App() {
         <img src="/dyra-logo-purple.png" alt="Dyra Diamonds" className="logoImg" />
         <div className="sub">ADMIN PANEL</div>
         <h1>Admin Login</h1>
-        {msg && <p className="msg">{msg}</p>}
         <label>Email<input value={loginForm.email} onChange={e=>setLoginForm({...loginForm,email:e.target.value})} required /></label>
         <label>Password<input type="password" value={loginForm.password} onChange={e=>setLoginForm({...loginForm,password:e.target.value})} required /></label>
         <button className="gold">Login</button>
@@ -140,20 +189,24 @@ export default function App() {
         <button className="nav" onClick={logout}>Logout ({user.name})</button>
       </aside>
       <main>
-        {msg && <p className="msg">{msg}</p>}
-
-        {tab === 'dashboard' && dashboard && <>
-          <h1>Dashboard</h1>
-          <div className="cards">
-            <div className="card"><b>{dashboard.products}</b><span>Live products</span></div>
-            <div className="card"><b>{dashboard.orders}</b><span>Orders ({dashboard.pending} pending)</span></div>
-            <div className="card"><b>{money(dashboard.revenue)}</b><span>Revenue (excl. cancelled)</span></div>
-            <div className="card"><b>{dashboard.wholesalers}</b><span>Wholesalers</span></div>
-            <div className="card"><b>{dashboard.customers}</b><span>Customers</span></div>
-          </div>
-          <h2>Recent orders</h2>
-          <OrderTable orders={dashboard.recentOrders} onStatus={setOrderStatus} />
-        </>}
+        {tab === 'dashboard' && dashboard && (
+          <DashboardView
+            dashboard={dashboard}
+            orders={orders}
+            products={products}
+            customers={customers}
+            wholesalers={wholesalers}
+            reportRange={reportRange}
+            setReportRange={setReportRange}
+            reportMetric={reportMetric}
+            setReportMetric={setReportMetric}
+            dashOrderFilter={dashOrderFilter}
+            setDashOrderFilter={setDashOrderFilter}
+            onStatus={setOrderStatus}
+            onEditProduct={(p) => { setTab('products'); editProduct(p); }}
+            onGoTab={(t) => setTab(t)}
+          />
+        )}
 
         {tab === 'products' && <>
           <h1>{editingId ? 'Edit Product' : 'Add Product to App'}</h1>
@@ -167,7 +220,39 @@ export default function App() {
             <label>Wholesale price AED<input type="number" step="0.01" value={productForm.wholesalePrice} onChange={e=>setProductForm({...productForm,wholesalePrice:e.target.value})} required /></label>
             <label>MOQ (wholesale)<input type="number" value={productForm.moq} onChange={e=>setProductForm({...productForm,moq:e.target.value})} /></label>
             <label>Stock<input type="number" value={productForm.stock} onChange={e=>setProductForm({...productForm,stock:e.target.value})} /></label>
-            <label className="wide">Image URLs (one per line)<textarea rows="3" value={productForm.images} onChange={e=>setProductForm({...productForm,images:e.target.value})} /></label>
+            <div className="wide">
+              <label>Product Images</label>
+              <label
+                className="dropzone"
+                onDragOver={(e) => e.preventDefault()}
+                onDrop={(e) => { e.preventDefault(); handleProductImages(e.dataTransfer.files); }}
+              >
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={(e) => { handleProductImages(e.target.files); e.target.value = ''; }}
+                />
+                <div className="dropzoneTitle">+ Click to choose photos or drag & drop here</div>
+                <div className="dropzoneSub">Supports JPG, PNG, WebP · Auto-optimized for app & web</div>
+              </label>
+              {Array.isArray(productForm.images) && productForm.images.length > 0 && (
+                <div className="previewGrid">
+                  {productForm.images.map((src, idx) => (
+                    <div className="previewTile" key={idx}>
+                      <img src={src} alt="" />
+                      <button type="button" className="previewRemove" onClick={() => removeProductImage(idx)} title="Remove">×</button>
+                      {idx === 0 ? (
+                        <span className="previewMain">MAIN</span>
+                      ) : (
+                        <button type="button" className="previewSetMain" onClick={() => makeMainImage(idx)}>Set main</button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <label className="wide">Description<textarea rows="3" value={productForm.description||''} onChange={e=>setProductForm({...productForm,description:e.target.value})} /></label>
             <label className="check"><input type="checkbox" checked={!!productForm.featured} onChange={e=>setProductForm({...productForm,featured:e.target.checked})} /> Featured</label>
             <label className="check"><input type="checkbox" checked={productForm.active!==false} onChange={e=>setProductForm({...productForm,active:e.target.checked})} /> Live in app</label>
@@ -191,7 +276,26 @@ export default function App() {
           <h1>Categories</h1>
           <form className="form" onSubmit={saveCategory}>
             <label>Name<input value={catForm.name} onChange={e=>setCatForm({...catForm,name:e.target.value})} required /></label>
-            <label>Image URL<input value={catForm.image} onChange={e=>setCatForm({...catForm,image:e.target.value})} /></label>
+            <div>
+              <label>Category Image</label>
+              <label className="dropzone" style={{ padding: '12px' }}>
+                <input
+                  type="file"
+                  accept="image/*"
+                  style={{ display: 'none' }}
+                  onChange={(e) => { handleCategoryImage(e.target.files?.[0]); e.target.value = ''; }}
+                />
+                <div className="dropzoneTitle">{catForm.image ? 'Change Image' : '+ Upload Image'}</div>
+              </label>
+              {catForm.image && (
+                <div className="previewGrid">
+                  <div className="previewTile" style={{ width: 64, height: 64 }}>
+                    <img src={catForm.image} alt="" />
+                    <button type="button" className="previewRemove" onClick={() => setCatForm({ ...catForm, image: '' })}>×</button>
+                  </div>
+                </div>
+              )}
+            </div>
             <label>Sort order<input type="number" value={catForm.sortOrder} onChange={e=>setCatForm({...catForm,sortOrder:Number(e.target.value)})} /></label>
             <div><button className="gold">Add Category</button></div>
           </form>
@@ -251,6 +355,231 @@ export default function App() {
         </>}
       </main>
     </div>
+  );
+}
+
+function buildReportBuckets(orders, range) {
+  const now = new Date();
+  const buckets = [];
+  const keyOf = (d) => `${d.getFullYear()}-${d.getMonth()}-${d.getDate()}`;
+
+  if (range === 'day') {
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(now);
+      d.setHours(0, 0, 0, 0);
+      d.setDate(d.getDate() - i);
+      const label = i === 0 ? 'Today' : d.toLocaleDateString('en-AE', { weekday: 'short', day: 'numeric' });
+      buckets.push({ key: keyOf(d), label, start: d.getTime(), end: d.getTime() + 86400000, orders: 0, revenue: 0 });
+    }
+  } else if (range === 'week') {
+    for (let i = 7; i >= 0; i--) {
+      const start = new Date(now);
+      start.setHours(0, 0, 0, 0);
+      const day = start.getDay();
+      start.setDate(start.getDate() - day - i * 7);
+      const end = new Date(start.getTime() + 7 * 86400000);
+      const label = start.toLocaleDateString('en-AE', { day: 'numeric', month: 'short' });
+      buckets.push({ key: `w-${i}`, label, start: start.getTime(), end: end.getTime(), orders: 0, revenue: 0 });
+    }
+  } else {
+    for (let i = 5; i >= 0; i--) {
+      const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const end = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
+      const label = start.toLocaleDateString('en-AE', { month: 'short' });
+      buckets.push({ key: `m-${i}`, label, start: start.getTime(), end: end.getTime(), orders: 0, revenue: 0 });
+    }
+  }
+
+  for (const o of orders) {
+    const t = new Date(o.createdAt).getTime();
+    const b = buckets.find((x) => t >= x.start && t < x.end);
+    if (!b) continue;
+    b.orders += 1;
+    if (o.status !== 'cancelled') b.revenue += Number(o.total || 0);
+  }
+  return buckets;
+}
+
+function DashboardView({
+  dashboard, orders, products, customers, wholesalers,
+  reportRange, setReportRange, reportMetric, setReportMetric,
+  dashOrderFilter, setDashOrderFilter, onStatus, onEditProduct, onGoTab,
+}) {
+  const buckets = buildReportBuckets(orders, reportRange);
+  const totalOrders = buckets.reduce((s, b) => s + b.orders, 0);
+  const totalRevenue = buckets.reduce((s, b) => s + b.revenue, 0);
+  const avgOrder = totalOrders ? totalRevenue / totalOrders : 0;
+  const maxVal = Math.max(1, ...buckets.map((b) => (reportMetric === 'revenue' ? b.revenue : b.orders)));
+
+  const statusCounts = STATUSES.reduce((acc, st) => {
+    acc[st] = orders.filter((o) => o.status === st).length;
+    return acc;
+  }, {});
+  const statusMax = Math.max(1, ...Object.values(statusCounts));
+
+  const attentionProducts = products.filter((p) => !p.active || p.retailPrice <= 0 || p.stock <= 5);
+  const soldMap = {};
+  for (const o of orders) {
+    if (o.status === 'cancelled') continue;
+    for (const item of o.items || []) {
+      const k = item.name;
+      if (!soldMap[k]) soldMap[k] = { name: item.name, qty: 0, revenue: 0, image: item.image };
+      soldMap[k].qty += Number(item.qty || 0);
+      soldMap[k].revenue += Number(item.price || 0) * Number(item.qty || 0);
+    }
+  }
+  const topSold = Object.values(soldMap).sort((a, b) => b.qty - a.qty).slice(0, 5);
+  const fallbackTop = [...products].filter((p) => p.active).sort((a, b) => b.retailPrice - a.retailPrice).slice(0, 5);
+
+  const filteredOrders = orders.filter((o) => !dashOrderFilter || o.status === dashOrderFilter).slice(0, 12);
+  const recentPeople = [
+    ...wholesalers.map((w) => ({ ...w, role: 'wholesaler' })),
+    ...customers.map((c) => ({ ...c, role: 'customer' })),
+  ].slice(0, 6);
+
+  return (
+    <>
+      <h1>Dashboard</h1>
+      <div className="cards">
+        <div className="card"><b>{dashboard.products}</b><span>Live products</span></div>
+        <div className="card"><b>{dashboard.orders}</b><span>Orders ({dashboard.pending} pending)</span></div>
+        <div className="card"><b>{money(dashboard.revenue)}</b><span>Revenue (excl. cancelled)</span></div>
+        <div className="card"><b>{dashboard.wholesalers}</b><span>Wholesalers</span></div>
+        <div className="card"><b>{dashboard.customers}</b><span>Customers</span></div>
+      </div>
+
+      {/* Day / Week / Month Graph Report */}
+      <div className="reportCard">
+        <div className="reportHead">
+          <h2>Sales & Orders Report</h2>
+          <div className="segRow">
+            {[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, lbl]) => (
+              <button key={k} className={reportRange === k ? 'segBtn on' : 'segBtn'} onClick={() => setReportRange(k)}>
+                {lbl}
+              </button>
+            ))}
+            <span style={{ width: 8 }} />
+            {[['revenue', 'Revenue'], ['orders', 'Orders']].map(([k, lbl]) => (
+              <button key={k} className={reportMetric === k ? 'segBtn on' : 'segBtn'} onClick={() => setReportMetric(k)}>
+                {lbl}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="reportStats">
+          <div className="reportStat"><span>Period Revenue</span><b>{money(totalRevenue)}</b></div>
+          <div className="reportStat"><span>Period Orders</span><b>{totalOrders}</b></div>
+          <div className="reportStat"><span>Avg Order Value</span><b>{money(avgOrder)}</b></div>
+        </div>
+        <div className="barChart">
+          {buckets.map((b) => {
+            const val = reportMetric === 'revenue' ? b.revenue : b.orders;
+            const pct = val > 0 ? Math.max(6, Math.round((val / maxVal) * 100)) : 2;
+            const labelVal = reportMetric === 'revenue'
+              ? (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : Math.round(val))
+              : val;
+            return (
+              <div className="barCol" key={b.key} title={`${b.label}: ${money(b.revenue)} (${b.orders} orders)`}>
+                <span className="barVal">{val > 0 ? labelVal : '0'}</span>
+                <div className="barTrack">
+                  <div className={val > 0 ? 'barFill' : 'barFill zero'} style={{ height: `${pct}%` }} />
+                </div>
+                <span className="barLabel">{b.label}</span>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Required Lists Row */}
+      <div className="dashGrid">
+        <div className="listCard">
+          <h2>Order Status Breakdown</h2>
+          <div className="statusRow">
+            {STATUSES.map((st) => {
+              const count = statusCounts[st];
+              const pct = count ? Math.max(6, Math.round((count / statusMax) * 100)) : 0;
+              return (
+                <div className="statusLine" key={st}>
+                  <span className="statusName">{st}</span>
+                  <div className="statusTrack"><div className="statusFill" style={{ width: `${pct}%` }} /></div>
+                  <span className="statusCount">{count}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="listCard">
+          <div className="reportHead" style={{ marginBottom: 8 }}>
+            <h2 style={{ margin: 0 }}>Low Stock & Hidden ({attentionProducts.length})</h2>
+            <button onClick={() => onGoTab('products')}>Manage</button>
+          </div>
+          {!attentionProducts.length ? (
+            <p className="hint">All products are priced, live, and well stocked.</p>
+          ) : attentionProducts.slice(0, 5).map((p) => (
+            <div className="miniItem" key={p._id}>
+              {p.images?.[0] && <img className="thumb" src={p.images[0]} alt="" />}
+              <div className="miniMeta">
+                <b>{p.name}</b>
+                <small>{p.category} · {money(p.retailPrice)}</small>
+              </div>
+              <span className={!p.active || p.retailPrice <= 0 ? 'pill warn' : 'pill'}>
+                {!p.active ? 'Hidden' : p.retailPrice <= 0 ? 'No price' : `Stock ${p.stock}`}
+              </span>
+              <button onClick={() => onEditProduct(p)}>Edit</button>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="dashGrid">
+        <div className="listCard">
+          <h2>{topSold.length ? 'Top Selling Pieces' : 'Top Catalog Pieces'}</h2>
+          {(topSold.length ? topSold : fallbackTop).map((item, idx) => (
+            <div className="miniItem" key={item._id || item.name || idx}>
+              {(item.image || item.images?.[0]) && <img className="thumb" src={item.image || item.images[0]} alt="" />}
+              <div className="miniMeta">
+                <b>{item.name}</b>
+                <small>{topSold.length ? `${item.qty} sold` : `${item.category} · Stock ${item.stock}`}</small>
+              </div>
+              <span className="pill ok">{topSold.length ? money(item.revenue) : money(item.retailPrice)}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="listCard">
+          <div className="reportHead" style={{ marginBottom: 8 }}>
+            <h2 style={{ margin: 0 }}>Accounts ({customers.length + wholesalers.length})</h2>
+            <button onClick={() => onGoTab('customers')}>View All</button>
+          </div>
+          {!recentPeople.length ? (
+            <p className="hint">No customer or wholesaler accounts yet.</p>
+          ) : recentPeople.map((u) => (
+            <div className="miniItem" key={u.id}>
+              <div className="miniMeta">
+                <b>{u.name}{u.company ? ` · ${u.company}` : ''}</b>
+                <small>{u.email}{u.phone ? ` · ${u.phone}` : ''}</small>
+              </div>
+              <span className="pill">{u.role}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Filterable Order List */}
+      <div className="reportHead" style={{ marginTop: 26, marginBottom: 6 }}>
+        <h2>Orders List ({filteredOrders.length})</h2>
+        <div className="segRow">
+          <select value={dashOrderFilter} onChange={(e) => setDashOrderFilter(e.target.value)} style={{ width: 'auto', minWidth: 160, marginTop: 0 }}>
+            <option value="">All statuses</option>
+            {STATUSES.map((st) => <option key={st} value={st}>{st}</option>)}
+          </select>
+          <button onClick={() => onGoTab('orders')}>Full Orders Page</button>
+        </div>
+      </div>
+      <OrderTable orders={filteredOrders} onStatus={onStatus} detailed />
+    </>
   );
 }
 
