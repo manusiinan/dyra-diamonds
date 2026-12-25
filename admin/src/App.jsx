@@ -1,4 +1,8 @@
 import React, { useEffect, useState } from 'react';
+import {
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip,
+  RadialBarChart, RadialBar, PolarAngleAxis,
+} from 'recharts';
 
 const API = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
 const money = (n) => 'AED ' + Number(n || 0).toLocaleString('en-AE', { maximumFractionDigits: 2 });
@@ -369,7 +373,7 @@ function buildReportBuckets(orders, range) {
       d.setHours(0, 0, 0, 0);
       d.setDate(d.getDate() - i);
       const label = i === 0 ? 'Today' : d.toLocaleDateString('en-AE', { weekday: 'short', day: 'numeric' });
-      buckets.push({ key: keyOf(d), label, start: d.getTime(), end: d.getTime() + 86400000, orders: 0, revenue: 0 });
+      buckets.push({ key: keyOf(d), label, start: d.getTime(), end: d.getTime() + 86400000, orders: 0, revenue: 0, retailRev: 0, wholesaleRev: 0, retailOrd: 0, wholesaleOrd: 0 });
     }
   } else if (range === 'week') {
     for (let i = 7; i >= 0; i--) {
@@ -379,14 +383,14 @@ function buildReportBuckets(orders, range) {
       start.setDate(start.getDate() - day - i * 7);
       const end = new Date(start.getTime() + 7 * 86400000);
       const label = start.toLocaleDateString('en-AE', { day: 'numeric', month: 'short' });
-      buckets.push({ key: `w-${i}`, label, start: start.getTime(), end: end.getTime(), orders: 0, revenue: 0 });
+      buckets.push({ key: `w-${i}`, label, start: start.getTime(), end: end.getTime(), orders: 0, revenue: 0, retailRev: 0, wholesaleRev: 0, retailOrd: 0, wholesaleOrd: 0 });
     }
   } else {
     for (let i = 5; i >= 0; i--) {
       const start = new Date(now.getFullYear(), now.getMonth() - i, 1);
       const end = new Date(now.getFullYear(), now.getMonth() - i + 1, 1);
       const label = start.toLocaleDateString('en-AE', { month: 'short' });
-      buckets.push({ key: `m-${i}`, label, start: start.getTime(), end: end.getTime(), orders: 0, revenue: 0 });
+      buckets.push({ key: `m-${i}`, label, start: start.getTime(), end: end.getTime(), orders: 0, revenue: 0, retailRev: 0, wholesaleRev: 0, retailOrd: 0, wholesaleOrd: 0 });
     }
   }
 
@@ -394,10 +398,174 @@ function buildReportBuckets(orders, range) {
     const t = new Date(o.createdAt).getTime();
     const b = buckets.find((x) => t >= x.start && t < x.end);
     if (!b) continue;
+    const isWs = o.customerType === 'wholesaler';
     b.orders += 1;
-    if (o.status !== 'cancelled') b.revenue += Number(o.total || 0);
+    if (isWs) b.wholesaleOrd += 1;
+    else b.retailOrd += 1;
+    if (o.status !== 'cancelled') {
+      const amt = Number(o.total || 0);
+      b.revenue += amt;
+      if (isWs) b.wholesaleRev += amt;
+      else b.retailRev += amt;
+    }
   }
   return buckets;
+}
+
+function DualBarTooltip({ active, payload, label, metric }) {
+  if (!active || !payload?.length) return null;
+  const d = payload[0].payload;
+  return (
+    <div style={{
+      background: '#191229', color: '#fff', padding: '11px 14px',
+      borderRadius: 12, boxShadow: '0 10px 24px rgba(17,10,40,0.28)',
+      fontFamily: 'Red Hat Text, sans-serif', fontSize: 12, minWidth: 165,
+    }}>
+      <div style={{ fontSize: 11, color: 'rgba(255,255,255,0.65)', fontWeight: 600, marginBottom: 6 }}>{label}</div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14, marginBottom: 3 }}>
+        <span style={{ color: '#C9B8F0' }}>● Retail</span>
+        <b>{metric === 'revenue' ? money(d.retailRev) : `${d.retailOrd} orders`}</b>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 14 }}>
+        <span style={{ color: '#E2D8FA' }}>● Wholesale</span>
+        <b>{metric === 'revenue' ? money(d.wholesaleRev) : `${d.wholesaleOrd} orders`}</b>
+      </div>
+    </div>
+  );
+}
+
+function DualAnalyticsGraphs({ buckets, reportRange, setReportRange, reportMetric, setReportMetric, orders }) {
+  const fmtTick = (v) => reportMetric === 'revenue'
+    ? (v === 0 ? '0' : v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v))
+    : String(v).padStart(2, '0');
+
+  const keyA = reportMetric === 'revenue' ? 'retailRev' : 'retailOrd';
+  const keyB = reportMetric === 'revenue' ? 'wholesaleRev' : 'wholesaleOrd';
+
+  // Concentric radial ring data (Order Overview)
+  const countOf = (st) => orders.filter((o) => o.status === st).length;
+  const totalOrd = Math.max(1, orders.length);
+  const ringDefs = [
+    { name: 'Pending', value: countOf('pending'), fill: '#D5C8F2' },
+    { name: 'Processing', value: countOf('processing') + countOf('confirmed'), fill: '#9C86D4' },
+    { name: 'Shipped', value: countOf('shipped'), fill: '#6748B5' },
+    { name: 'Delivered', value: countOf('delivered'), fill: '#38207C' },
+  ];
+  const radialMax = Math.max(1, ...ringDefs.map((r) => r.value)) * 1.15;
+  const legendTopDown = [...ringDefs].reverse();
+
+  return (
+    <div className="dualGraphRow">
+      {/* Left Card: Paired Pill Bar Chart */}
+      <div className="graphCard">
+        <div className="graphHead">
+          <div>
+            <h2>Sales Breakdown</h2>
+            <div className="reportHeadSub">Retail vs Wholesale · {reportRange === 'day' ? 'Last 7 days' : reportRange === 'week' ? 'Last 8 weeks' : 'Last 6 months'}</div>
+          </div>
+          <div className="legendPills">
+            <span className="legendChip"><span className="legendDot" style={{ background: '#38207C' }} />Retail</span>
+            <span className="legendChip"><span className="legendDot" style={{ background: '#9C86D4' }} />Wholesale</span>
+          </div>
+        </div>
+        <div className="segRow" style={{ marginBottom: 14 }}>
+          <div className="segGroup">
+            {[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, lbl]) => (
+              <button key={k} className={reportRange === k ? 'segBtn on' : 'segBtn'} onClick={() => setReportRange(k)}>{lbl}</button>
+            ))}
+          </div>
+          <div className="segGroup">
+            {[['revenue', 'Revenue'], ['orders', 'Orders']].map(([k, lbl]) => (
+              <button key={k} className={reportMetric === k ? 'segBtn on' : 'segBtn'} onClick={() => setReportMetric(k)}>{lbl}</button>
+            ))}
+          </div>
+        </div>
+        <div style={{ width: '100%', height: 240 }}>
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={buckets} margin={{ top: 8, right: 8, left: 0, bottom: 2 }} barGap={5}>
+              <XAxis
+                dataKey="label"
+                axisLine={false}
+                tickLine={false}
+                tick={{ fill: '#6E6A75', fontSize: 12, fontFamily: 'Red Hat Text, sans-serif' }}
+                dy={8}
+              />
+              <YAxis
+                axisLine={false}
+                tickLine={false}
+                tickFormatter={fmtTick}
+                tick={{ fill: '#8B8696', fontSize: 11.5, fontFamily: 'Red Hat Text, sans-serif' }}
+                width={44}
+                allowDecimals={false}
+              />
+              <Tooltip
+                content={<DualBarTooltip metric={reportMetric} />}
+                cursor={{ fill: 'rgba(56, 32, 124, 0.04)', radius: 8 }}
+              />
+              <Bar dataKey={keyA} fill="#38207C" barSize={10} radius={[99, 99, 99, 99]} />
+              <Bar dataKey={keyB} fill="#9C86D4" barSize={10} radius={[99, 99, 99, 99]} />
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      </div>
+
+      {/* Right Card: Concentric Radial Ring Chart */}
+      <div className="graphCard">
+        <div className="graphHead" style={{ marginBottom: 8 }}>
+          <div>
+            <h2>Order Overview</h2>
+            <div className="reportHeadSub">Status distribution across {orders.length} total orders</div>
+          </div>
+        </div>
+        <div className="radialLayout">
+          <div className="radialLegend">
+            {legendTopDown.map((r) => (
+              <div className="radialChip" key={r.name}>
+                <span className="radialChipLeft">
+                  <span className="legendDot" style={{ background: r.fill }} />
+                  {r.name}
+                </span>
+                <b>{r.value}</b>
+              </div>
+            ))}
+          </div>
+          <div className="radialChartBox">
+            <ResponsiveContainer width="100%" height="100%">
+              <RadialBarChart
+                cx="50%"
+                cy="50%"
+                innerRadius="34%"
+                outerRadius="96%"
+                barSize={12}
+                data={ringDefs}
+                startAngle={90}
+                endAngle={-210}
+              >
+                <PolarAngleAxis type="number" domain={[0, radialMax]} tick={false} />
+                <RadialBar
+                  background={{ fill: '#F3F1F7' }}
+                  dataKey="value"
+                  cornerRadius={99}
+                />
+                <Tooltip
+                  formatter={(v, _name, item) => [`${v} orders (${Math.round((v / totalOrd) * 100)}%)`, item.payload.name]}
+                  contentStyle={{
+                    background: '#191229', color: '#fff', border: 'none',
+                    borderRadius: 10, fontSize: 12, fontFamily: 'Red Hat Text, sans-serif',
+                  }}
+                  itemStyle={{ color: '#fff' }}
+                />
+              </RadialBarChart>
+            </ResponsiveContainer>
+            <div className="radialCenter">
+              <b>{orders.length}</b>
+              <span>Orders</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function DashboardView({
@@ -409,7 +577,15 @@ function DashboardView({
   const totalOrders = buckets.reduce((s, b) => s + b.orders, 0);
   const totalRevenue = buckets.reduce((s, b) => s + b.revenue, 0);
   const avgOrder = totalOrders ? totalRevenue / totalOrders : 0;
-  const maxVal = Math.max(1, ...buckets.map((b) => (reportMetric === 'revenue' ? b.revenue : b.orders)));
+  const peakBucket = buckets.reduce((best, b) => {
+    const bv = reportMetric === 'revenue' ? b.revenue : b.orders;
+    const bestV = reportMetric === 'revenue' ? best.revenue : best.orders;
+    return bv > bestV ? b : best;
+  }, buckets[0] || { label: '-', revenue: 0, orders: 0 });
+
+  const fmtTick = (v) => reportMetric === 'revenue'
+    ? (v === 0 ? '0' : v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : String(v))
+    : String(v);
 
   const statusCounts = STATUSES.reduce((acc, st) => {
     acc[st] = orders.filter((o) => o.status === st).length;
@@ -448,48 +624,15 @@ function DashboardView({
         <div className="card"><b>{dashboard.customers}</b><span>Customers</span></div>
       </div>
 
-      {/* Day / Week / Month Graph Report */}
-      <div className="reportCard">
-        <div className="reportHead">
-          <h2>Sales & Orders Report</h2>
-          <div className="segRow">
-            {[['day', 'Day'], ['week', 'Week'], ['month', 'Month']].map(([k, lbl]) => (
-              <button key={k} className={reportRange === k ? 'segBtn on' : 'segBtn'} onClick={() => setReportRange(k)}>
-                {lbl}
-              </button>
-            ))}
-            <span style={{ width: 8 }} />
-            {[['revenue', 'Revenue'], ['orders', 'Orders']].map(([k, lbl]) => (
-              <button key={k} className={reportMetric === k ? 'segBtn on' : 'segBtn'} onClick={() => setReportMetric(k)}>
-                {lbl}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="reportStats">
-          <div className="reportStat"><span>Period Revenue</span><b>{money(totalRevenue)}</b></div>
-          <div className="reportStat"><span>Period Orders</span><b>{totalOrders}</b></div>
-          <div className="reportStat"><span>Avg Order Value</span><b>{money(avgOrder)}</b></div>
-        </div>
-        <div className="barChart">
-          {buckets.map((b) => {
-            const val = reportMetric === 'revenue' ? b.revenue : b.orders;
-            const pct = val > 0 ? Math.max(6, Math.round((val / maxVal) * 100)) : 2;
-            const labelVal = reportMetric === 'revenue'
-              ? (val >= 1000 ? `${(val / 1000).toFixed(1)}k` : Math.round(val))
-              : val;
-            return (
-              <div className="barCol" key={b.key} title={`${b.label}: ${money(b.revenue)} (${b.orders} orders)`}>
-                <span className="barVal">{val > 0 ? labelVal : '0'}</span>
-                <div className="barTrack">
-                  <div className={val > 0 ? 'barFill' : 'barFill zero'} style={{ height: `${pct}%` }} />
-                </div>
-                <span className="barLabel">{b.label}</span>
-              </div>
-            );
-          })}
-        </div>
-      </div>
+      {/* Side-by-Side 2-Graph Analytics Row (Pill Bars + Concentric Radial Rings) */}
+      <DualAnalyticsGraphs
+        buckets={buckets}
+        reportRange={reportRange}
+        setReportRange={setReportRange}
+        reportMetric={reportMetric}
+        setReportMetric={setReportMetric}
+        orders={orders}
+      />
 
       {/* Required Lists Row */}
       <div className="dashGrid">
